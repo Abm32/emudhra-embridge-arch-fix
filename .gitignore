@@ -1,0 +1,15 @@
+# Never commit token material, exported certs, or vendor binaries
+*.der
+*.pem
+*.pfx
+*.p12
+*.key
+*.so
+*.dll
+cert.*
+# Decompiled sources (large; reproduce locally with ilspycmd)
+embridge_src/
+# Editor / OS noise
+*.swp
+*~
+.DS_Store
