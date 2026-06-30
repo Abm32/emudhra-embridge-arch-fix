@@ -16,6 +16,14 @@ stacked bugs**, and understanding them will save you (and the next person) hours
 > Status: ✅ Verified working — `ListToken` returns the token, `ListCertificate`
 > returns the certificate, and `PKCSSign` produces a signature, all on Arch Linux.
 
+## 📝 The full story / write-up
+
+The complete debugging journey (why the certificate list was empty, and the four
+stacked bugs behind it) is written up here:
+
+- **Substack:** https://abhimanyurb.substack.com/p/i-refused-to-boot-windows-just-to
+- **Medium:** https://medium.com/@abhimanyurbsa/i-refused-to-boot-windows-reverse-engineering-a-windows-only-dsc-to-work-on-arch-linux-8f90f9d88d66
+
 ---
 
 ## TL;DR — what was actually wrong
