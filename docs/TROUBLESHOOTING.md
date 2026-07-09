@@ -99,3 +99,193 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/innaitdsc-embridge.conf
 
 If the whole InnaITDSC vendor package was reinstalled, the patched `.so` may be
 gone — just re-run `sudo ./install.sh`.
+
+## Portal error: "No certificate is mapped with the token" (token shown, cert not)
+
+This is a **different** empty-certificate symptom than the emBridge-can't-find-
+the-driver case above — here emBridge *is* loading the driver and opening a
+session, but `ListCertificate` still returns zero objects. Confirm from the
+functional log:
+
+```bash
+sudo tail -f /opt/eMudhra/emBridge/$(date +%d%m%Y).log
+```
+
+```
+ListCertificate -> Slot found
+ListCertificate -> Session open
+ListCertificate -> Total Certificates are 0
+ListCertificate -> Certificates with keyId are 0
+```
+
+`Session open` without a login is normal — emBridge's `ListCertificate` step
+never sends the PIN, it just enumerates public objects. If your token exposes
+the X.509 cert as a public (pre-login) object, as most do, this returns fine.
+If it comes back `0` anyway, the driver/token itself needs to be checked
+independently of emBridge — go straight to the vendor GUI
+(`/opt/Precision_Biometric/InnaITDSC/InnaITDSC_Run.sh`) and confirm the
+certificate is visible and the PIN validates there. If the vendor GUI also
+shows no certificate, this is a token-provisioning problem (talk to the DSC
+provider), not something fixable in this repo.
+
+If the vendor GUI **does** show the certificate and validates the PIN fine,
+the token/driver stack is healthy — go back and re-check emBridge itself
+(is it actually running? see below) and hard-refresh the portal tab.
+
+## `pkcs11-tool --login` fails with `CKR_FUNCTION_FAILED`, same error for right and wrong PIN
+
+Seen while debugging the above symptom by hand with `pkcs11-tool` directly
+(bypassing emBridge). Two separate things can cause this, check both:
+
+**1. Stale/inaccessible driver log path under `/var/tmp`.** The InnaIT driver
+writes its own log to `/var/tmp/Precision Biometric/<caller>/<ddmmyyyy>.LOG`
+(note the space in the folder name). `emBridge.service` runs with
+`PrivateTmp=true`, so **emBridge's own writes to this path are invisible to
+your normal shell** — they land in its private tmp namespace, not the real
+`/var/tmp`. If a stale, root-owned log file from an earlier *non-systemd* run
+is sitting in the real `/var/tmp/Precision Biometric/...`, your unprivileged
+`pkcs11-tool` run can fail to open it for append even though `ls -la` shows it
+as world-writable (mode bits can look fine while the specific open still
+fails — don't trust `ls` alone, reproduce with a real `strace`). Fix:
+
+```bash
+sudo rm -f "/var/tmp/Precision Biometric/pkcs11-tool/"*.LOG
+mkdir -p "/var/tmp/Precision Biometric/pkcs11-tool"
+```
+
+Then retry. Confirm the driver can now log by checking the file is owned by
+your user afterwards and its content is fresh, using strace if you want the
+exact syscall:
+
+```bash
+strace -f -e trace=openat,write -o /tmp/pkcs11_trace.log \
+  pkcs11-tool --module /usr/lib/libeTPkcs11.so --login --list-objects --type cert
+grep -E 'ENOENT|EACCES|EPERM' /tmp/pkcs11_trace.log | tail -40
+```
+
+**2. `pkcs11-tool` itself is not a reliable test for this combo token.** This
+token enumerates as **two HID interfaces** and identifies itself as a "FIDO2
+Biometric Key" in its USB configuration descriptor (`lsusb -v`) — it is a
+combined FIDO2 + PKCS#11 device. In testing, `pkcs11-tool --login` consistently
+failed with `CKR_FUNCTION_FAILED` (device response code 48 in the driver's own
+log — `Response code failed from device for command 2`) regardless of PIN
+correctness, surviving a full USB replug and with `pcscd` stopped (both ruled
+out as causes). The vendor's own GUI app
+(`/opt/Precision_Biometric/InnaITDSC/InnaITDSC_Run.sh`) logged in and read the
+certificate **successfully** on the same token, same PIN, same moment — so the
+token, PIN, and driver were all fine. The conclusion: don't use
+`pkcs11-tool --login` as your go/no-go test for this specific token; it
+appears to drive the login command frame differently than the vendor app (and
+differently than emBridge, which also doesn't send a PIN for `ListCertificate`
+at all — see above). **Use the vendor GUI to verify PIN/cert health**, and use
+`pkcs11-tool` (without `--login`) only to check that the slot/token itself is
+visible.
+
+## Portal shows no provider / dropdown is empty (after everything above checked out)
+
+Simplest cause, easy to miss after a debugging session: **emBridge isn't
+running.** If you stopped it manually while testing (`sudo systemctl stop
+emBridge`), it stays stopped.
+
+```bash
+systemctl is-active emBridge
+sudo systemctl start emBridge
+curl -k https://127.0.0.1:26769/DSC/Version   # should return {"status":1,...}
+```
+
+Then hard-refresh the portal tab.
+
+## Portal error: "No certificate is mapped with the token" (token shown, cert not)
+
+This is a **different** empty-certificate symptom than the emBridge-can't-find-
+the-driver case above — here emBridge *is* loading the driver and opening a
+session, but `ListCertificate` still returns zero objects. Confirm from the
+functional log:
+
+```bash
+sudo tail -f /opt/eMudhra/emBridge/$(date +%d%m%Y).log
+```
+
+```
+ListCertificate -> Slot found
+ListCertificate -> Session open
+ListCertificate -> Total Certificates are 0
+ListCertificate -> Certificates with keyId are 0
+```
+
+`Session open` without a login is normal — emBridge's `ListCertificate` step
+never sends the PIN, it just enumerates public objects. If your token exposes
+the X.509 cert as a public (pre-login) object, as most do, this returns fine.
+If it comes back `0` anyway, the driver/token itself needs to be checked
+independently of emBridge — go straight to the vendor GUI
+(`/opt/Precision_Biometric/InnaITDSC/InnaITDSC_Run.sh`) and confirm the
+certificate is visible and the PIN validates there. If the vendor GUI also
+shows no certificate, this is a token-provisioning problem (talk to the DSC
+provider), not something fixable in this repo.
+
+If the vendor GUI **does** show the certificate and validates the PIN fine,
+the token/driver stack is healthy — go back and re-check emBridge itself
+(is it actually running? see below) and hard-refresh the portal tab.
+
+## `pkcs11-tool --login` fails with `CKR_FUNCTION_FAILED`, same error for right and wrong PIN
+
+Seen while debugging the above symptom by hand with `pkcs11-tool` directly
+(bypassing emBridge). Two separate things can cause this, check both:
+
+**1. Stale/inaccessible driver log path under `/var/tmp`.** The InnaIT driver
+writes its own log to `/var/tmp/Precision Biometric/<caller>/<ddmmyyyy>.LOG`
+(note the space in the folder name). `emBridge.service` runs with
+`PrivateTmp=true`, so **emBridge's own writes to this path are invisible to
+your normal shell** — they land in its private tmp namespace, not the real
+`/var/tmp`. If a stale, root-owned log file from an earlier *non-systemd* run
+is sitting in the real `/var/tmp/Precision Biometric/...`, your unprivileged
+`pkcs11-tool` run can fail to open it for append even though `ls -la` shows it
+as world-writable (mode bits can look fine while the specific open still
+fails — don't trust `ls` alone, reproduce with a real `strace`). Fix:
+
+```bash
+sudo rm -f "/var/tmp/Precision Biometric/pkcs11-tool/"*.LOG
+mkdir -p "/var/tmp/Precision Biometric/pkcs11-tool"
+```
+
+Then retry. Confirm the driver can now log by checking the file is owned by
+your user afterwards and its content is fresh, using strace if you want the
+exact syscall:
+
+```bash
+strace -f -e trace=openat,write -o /tmp/pkcs11_trace.log \
+  pkcs11-tool --module /usr/lib/libeTPkcs11.so --login --list-objects --type cert
+grep -E 'ENOENT|EACCES|EPERM' /tmp/pkcs11_trace.log | tail -40
+```
+
+**2. `pkcs11-tool` itself is not a reliable test for this combo token.** This
+token enumerates as **two HID interfaces** and identifies itself as a "FIDO2
+Biometric Key" in its USB configuration descriptor (`lsusb -v`) — it is a
+combined FIDO2 + PKCS#11 device. In testing, `pkcs11-tool --login` consistently
+failed with `CKR_FUNCTION_FAILED` (device response code 48 in the driver's own
+log — `Response code failed from device for command 2`) regardless of PIN
+correctness, surviving a full USB replug and with `pcscd` stopped (both ruled
+out as causes). The vendor's own GUI app
+(`/opt/Precision_Biometric/InnaITDSC/InnaITDSC_Run.sh`) logged in and read the
+certificate **successfully** on the same token, same PIN, same moment — so the
+token, PIN, and driver were all fine. The conclusion: don't use
+`pkcs11-tool --login` as your go/no-go test for this specific token; it
+appears to drive the login command frame differently than the vendor app (and
+differently than emBridge, which also doesn't send a PIN for `ListCertificate`
+at all — see above). **Use the vendor GUI to verify PIN/cert health**, and use
+`pkcs11-tool` (without `--login`) only to check that the slot/token itself is
+visible.
+
+## Portal shows no provider / dropdown is empty (after everything above checked out)
+
+Simplest cause, easy to miss after a debugging session: **emBridge isn't
+running.** If you stopped it manually while testing (`sudo systemctl stop
+emBridge`), it stays stopped.
+
+```bash
+systemctl is-active emBridge
+sudo systemctl start emBridge
+curl -k https://127.0.0.1:26769/DSC/Version   # should return {"status":1,...}
+```
+
+Then hard-refresh the portal tab.

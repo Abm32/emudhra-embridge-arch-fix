@@ -66,7 +66,7 @@ if command -v pkcs11-tool >/dev/null 2>&1; then
     ok "Certificate object visible through the emBridge path"
     sudo pkcs11-tool --module "$ETOKEN_LINK" --list-objects --type cert 2>/dev/null | grep -E 'subject|CN=' | sed 's/^/        /'
   else
-    bad "No certificate object via $ETOKEN_LINK"
+    warn "No certificate object without --login via $ETOKEN_LINK (expected on some tokens -- the cert may only be a post-login object; this alone is NOT proof of a problem. Don't trust --login with pkcs11-tool on FIDO2-combo tokens either -- see docs/TROUBLESHOOTING.md. Use the vendor GUI to verify PIN/cert health.)"
   fi
 else
   warn "pkcs11-tool not installed (pacman -S opensc)"
@@ -74,7 +74,7 @@ fi
 
 hdr "8. emBridge service responding"
 V=$(curl -sk --max-time 6 https://127.0.0.1:26769/DSC/Version 2>/dev/null || true)
-if echo "$V" | grep -q '"status":1'; then ok "emBridge up: $V"; else bad "emBridge not responding on 127.0.0.1:26769"; fi
+if echo "$V" | grep -q '"status":1'; then ok "emBridge up: $V"; else bad "emBridge not responding on 127.0.0.1:26769 -- if you stopped it manually while debugging, it stays stopped: sudo systemctl start emBridge"; fi
 
 hdr "9. Recent emBridge functional log"
 FLOG="/opt/eMudhra/emBridge/$(date +%d%m%Y).log"
@@ -88,6 +88,12 @@ fi
 echo
 echo "Interpretation:"
 echo "  - Steps 1-5 FAIL  -> run sudo ./install.sh"
-echo "  - Step 6/7 FAIL   -> driver load problem (libcurl/libdl). Re-run install.sh."
+echo "  - Step 6 FAIL     -> driver load problem (libcurl/libdl). Re-run install.sh."
+echo "  - Step 7 WARN     -> not conclusive on its own (no login attempted here)."
+echo "                       If the portal says 'No certificate is mapped with the"
+echo "                       token', check the functional log for 'Total Certificates"
+echo "                       are 0' and verify against the vendor GUI -- see"
+echo "                       docs/TROUBLESHOOTING.md."
 echo "  - Step 8 FAIL     -> start emBridge (desktop launcher / systemctl start emBridge)."
-echo "  - All OK but portal empty -> hard-refresh the browser / use a fresh tab."
+echo "  - All OK but portal empty -> hard-refresh the browser / use a fresh tab, or"
+echo "                       emBridge may have been stopped after your last debug session."

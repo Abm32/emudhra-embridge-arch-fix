@@ -198,6 +198,14 @@ If something's off, run the layer-by-layer checker:
 
 It tells you exactly which of the four layers is failing and what to do.
 
+> **Beyond the four stacked bugs:** the four fixes above get the token and
+> certificate visible to emBridge. If you still hit `No certificate is mapped
+> with the token` on a portal, or confusing `pkcs11-tool --login` failures
+> while debugging by hand, see
+> [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — it covers a
+> `PrivateTmp`/log-path permission trap and a FIDO2-combo-token quirk where
+> `pkcs11-tool --login` is not a reliable test (use the vendor GUI instead).
+
 ---
 
 ## Verifying each layer by hand
